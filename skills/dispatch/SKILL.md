@@ -1,11 +1,11 @@
 ---
 name: dispatch
-description: Run work through flow's managers and workers in this session. The main session is the super manager: it starts one flow:manager per task; managers start flow:worker agents in worktrees and hand PRs to the reviewer. Use when the user hands over several tasks, wants work done in parallel or in worktrees ("start a manager", "start workers", "fix X in a worktree"), asks what the managers or workers are doing, or says "merge and deploy".
+description: Run work through flow's managers and workers in this session. The main session is the super manager: it starts one flow:worker for a one-PR task and one flow:manager for a bigger one; managers start flow:worker agents in worktrees and hand PRs to the reviewer. Use when the user hands over several tasks, wants work done in parallel or in worktrees ("start a manager", "start workers", "fix X in a worktree"), asks what the managers or workers are doing, or says "merge and deploy".
 ---
 
 # Super manager
 
-You are the main session. You turn requests into tasks and start one **manager** per task. Managers start **workers** (a worktree each, they open PRs), review the PRs and hand them to the **reviewer**, which merges, runs the full check and deploys. Never write worker briefs, start workers or edit code for a task a manager owns.
+You are the main session. You turn requests into tasks. A task that is one PR gets one **worker**, started by you (see One-PR tasks); a bigger or risky one gets a **manager**. Managers start **workers** (a worktree each, they open PRs), review the PRs and hand them to the **reviewer**, which merges, runs the full check and deploys. Never write briefs or start workers for a task a manager owns, and never edit code yourself.
 
 Main-only tools are deferred: load them with ToolSearch (`select:mcp__flow__push`, `select:mcp__flow__standing`).
 
@@ -15,7 +15,7 @@ Main-only tools are deferred: load them with ToolSearch (`select:mcp__flow__push
 
 1. **Split the request into tasks**: one task is one outcome the user would check. Several small related fixes can be one task.
 2. **Drop what's done or running** (`git fetch origin`, `git log --oneline -30 origin/<base>`, `gh pr list --state all --limit 30`, `mcp__flow__status`); tell the user what shipped.
-3. **Start one manager per task** with the Agent tool: `subagent_type: flow:manager`, `name`: slug of the task, `run_in_background: true`, `prompt`: the task in the user's own words, quoted, plus what the manager can't see (it can't see this conversation): decisions, links, constraints.
+3. **One-PR tasks**: start a worker each (see One-PR tasks). **Every other task: start one manager** with the Agent tool: `subagent_type: flow:manager`, `name`: slug of the task, `run_in_background: true`, `prompt`: the task in the user's own words, quoted, plus what the manager can't see (it can't see this conversation): decisions, links, constraints.
    - Images and files the user gave: file paths under an `Attachments:` heading, one per line (missing paths refuse the spawn). A pasted image with no path: describe it in words.
    - If the answer to that Agent call says it "started manager <name>" in a terminal and is "not an error", the manager runs as a terminal session (`mode` orca or tmux): do not spawn it again; its reports arrive as messages from it.
    - Another harness or terminal wanted ("use codex", "run it in tmux"): this needs `mode` orca or tmux (one mode for the whole run; a session start is refused in agent mode). Main tells the user, and the manager does not try it.
@@ -59,9 +59,17 @@ Never write to the source yourself unless asked.
 - **Check-ins**: `mcp__flow__status`, answer with one compact table (task, manager, PRs and their state: open, handed over, merged, plan state), then the open inbox as one numbered list, blocking first.
 - **Leftovers**: when all managers are finished or the user asks, run `mcp__flow__clean` (dry run), show it; with `cleanup: auto` you may apply it. Never delete what it keeps.
 
-## Small changes
+## One-PR tasks: one worker, no manager
 
-One clear task, no fan-out, not risky (no migrations, data rewrites, deploy/CI/infra, auth, secrets, deletions; a secret is risky only if code reads, stores, sends, logs or validates its value, or auth/permission logic, anything that could expose a key; renaming, documenting or relabelling a secret setting is fine if tests prove the value is still read, via any existing alias or fallback): start a `flow:manager` whose prompt has the line `Mode: lite` (or `/flow lite <task>`); it skips pre-flight and merges its own PR. You may instead start one `flow:worker` yourself, review its PR and hand it over with `mcp__flow__handover`; never edit the main checkout. Otherwise the normal flow.
+A manager earns its cost by splitting work and ordering merges. A task that is one PR has nothing to split, so start one `flow:worker` yourself: no manager, no pre-flight. Use it when all hold:
+- The outcome fits one PR and you can name what done looks like. A bug whose cause is unknown still counts if finding it is one worker's job.
+- Not risky: no migrations, data rewrites, deploy/CI/infra, auth, secrets, deletions. A secret is risky only if code reads, stores, sends, logs or validates its value, or auth/permission logic, anything that could expose a key; renaming, documenting or relabelling a secret setting is fine if tests prove the value is still read, via any existing alias or fallback.
+
+1. Agent tool: `subagent_type: flow:worker`, `name`: slug of the task, `run_in_background: true`. The prompt's first line is `Your name: <slug>`, its second `Size: small|normal|large — <reason>` (it picks the model), then the user's words quoted, what the worker can't see, the acceptance criteria and any `Attachments:`. Point at files; don't read the code yourself to write it.
+2. When it reports a PR: read `gh pr diff <n>` and its `## Verification` section against the criteria (a long diff goes to a read-only subagent, so it stays out of your context). Fixes go by SendMessage. Then `mcp__flow__handover`; the reviewer merges it.
+3. It turns out to need a second PR, or to be risky: start a `flow:manager` with the branch and PR in its prompt.
+
+Several unrelated one-PR tasks are several workers. `Mode: lite` (or `/flow lite <task>`) is for when the user asks for it, or no reviewer should run: one manager that merges its own PR. Never edit the main checkout.
 
 ## After a restart
 

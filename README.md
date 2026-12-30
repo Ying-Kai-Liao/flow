@@ -83,15 +83,14 @@ Add CSV export to the reports page, and fix the login redirect loop.
 
 Here is what happens next:
 
-1. flow starts one manager per task. Each reads the code and may ask you a few questions. You get
-   them all in one round.
+1. A task that fits one PR gets one worker, and main reviews its PR. A bigger or risky task gets a
+   manager, which reads the code and may ask you a few questions. You get them all in one round.
 2. Managers start workers. Each worker builds one piece in its own worktree and opens a PR.
 3. The manager reviews each PR and hands it to the reviewer.
 4. The reviewer merges, runs your full check, and deploys if you set that up.
 5. You see a report for each task.
 
-Type `/flow` to open a pane that shows who is doing what. For a single change, "start a worker to
-fix X" is enough.
+Type `/flow` to open a pane that shows who is doing what.
 
 ## A day with flow
 

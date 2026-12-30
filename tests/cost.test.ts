@@ -120,6 +120,22 @@ test('the block lists this session only; the all-time line counts both; a live a
   void day
 })
 
+test('a long session: the block lists the most expensive agents and sums the rest, and the totals count all', () => {
+  const m = 'claude-opus-5-5'
+  let l: Ledger = {}
+  for (let i = 1; i <= 300; i++) l = add(l, `w${i}`, m, { input_tokens: i * 1000 }, { role: 'worker', name: `job${i}`, manager: `mgr${i}`, branch: `flow/job${i}` })
+  const lines = costBlock(l, Array.from({ length: 300 }, (_, i) => ({ pr: i + 1, branch: `flow/job${i + 1}` })), false, { start: 0, live: new Set() })
+  const text = lines.join('\n')
+  expect(lines.length).toBeLessThan(25)
+  expect(text).toContain('worker job300 ')
+  expect(text).not.toContain('worker job295 ')
+  expect(text).toContain('+295 more agents: ')
+  expect(text).toContain('+295 more managers: ')
+  expect(text).toContain('+295 more PRs: ')
+  // 1000 * (1 + ... + 300) = 45.15M tokens at $4.
+  expect(text).toContain('session total: ~$180.60')
+})
+
 test('pruneLedger drops entries older than 90 days and entries with no lastAt', () => {
   const day = 24 * 3600 * 1000
   const now = 200 * day

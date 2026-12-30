@@ -92,6 +92,30 @@ test('an unlinked item stays: owner never seen, owner live, no handover, a PR st
   expect(pruneCandidates(box(d), facts({ handovers: hs(done), ended: new Set(['w']) }))).toEqual([{ id: 'd1', reason: 'owner w finished; PR #12 merged' }])
 })
 
+test('a decision of an agent this session never saw goes after a day once its PRs are settled; its PR open, or a question, keeps it', () => {
+  const DAY = 86_400_000
+  const d = fyi('d1')
+  const settled = hs(ho(12, 'done', { branch: 'flow/w' }))
+  const at = (ms: number, over: Partial<PruneFacts> = {}) => facts({ handovers: settled, now: d.askedAt + ms, ...over })
+  expect(pruneCandidates(box(d), at(DAY))).toEqual([{ id: 'd1', reason: 'owner w is gone; PR #12 merged' }])
+  expect(pruneCandidates(box(d), at(DAY - 1))).toEqual([])
+  expect(pruneCandidates(box(d), at(DAY, { live: new Set(['w']) }))).toEqual([])
+  expect(pruneCandidates(box(d), at(DAY, { live: new Set(['mgr']) }))).toEqual([])
+  expect(pruneCandidates(box(d), at(30 * DAY, { handovers: hs(ho(13, 'returned', { branch: 'flow/w' })) }))).toEqual([])
+  expect(pruneCandidates(box(item('q1')), at(30 * DAY))).toEqual([])
+})
+
+test('without a PR on record a gone agent\'s decision goes after 7 days, never one addressed to main', () => {
+  const DAY = 86_400_000
+  const at = (days: number, over: Partial<PruneFacts> = {}) => facts({ now: 1000 + days * DAY, ...over })
+  expect(pruneCandidates(box(fyi('d1')), at(7))).toEqual([{ id: 'd1', reason: 'owner w is gone, no PR on record, 7 days old' }])
+  expect(pruneCandidates(box(fyi('d1')), at(6))).toEqual([])
+  expect(pruneCandidates(box(fyi('d1', { addressee: 'main' })), at(30))).toEqual([])
+  expect(pruneCandidates(box(item('q1')), at(30))).toEqual([])
+  // One this session saw finish keeps the old rule: no handover, no prune.
+  expect(pruneCandidates(box(fyi('d1')), at(30, { ended: new Set(['w']) }))).toEqual([])
+})
+
 test('deploy, env, push and reviewer items and escalation links are never auto-pruned, whatever their PR or owner', () => {
   const env = { role: 'change' as const, target: 'prod', name: 'N', pr: 12 }
   const inbox = box(
