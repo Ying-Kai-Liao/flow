@@ -5,7 +5,7 @@ import type { LogEvent } from '../types'
 import { mergeLayers } from './settings'
 import { AUTO, escalation, matchRule, nextRuleId, removeRule, renderRules, renderSeeds, ruleFromQuestion, sameRule, SEEDS, seedIds, seedsToOffer, suggest, validateRule, withDefaults } from './standing'
 import type { Resolved, Rule } from './standing'
-import { addMapping, parseGuardTests, suggestionQuestion, suggestionsFor } from './guardtests'
+import { addMapping, parseGuardTests, prFilesArgv, prFilesOf, suggestionQuestion, suggestionsFor } from './guardtests'
 import type { GuardMap } from './guardtests'
 import { addQuestions, markAnswered, notesOwner, parseChoice } from './inbox'
 import type { Inbox, Question } from './inbox'
@@ -162,10 +162,10 @@ export function addGuardTest(io: StandingIo, options: Record<string, unknown>, g
 export async function suggestGuardTests(io: StandingIo, input: Record<string, unknown>, pr: number, queueName: string, agentId: string | undefined, map: GuardMap): Promise<string> {
   const failed = Array.isArray(input.failed_tests) ? input.failed_tests.filter((t): t is string => typeof t === 'string' && t.trim() !== '') : []
   if (failed.length === 0) return ''
-  const diff = await io.run(['gh', 'pr', 'diff', String(pr), '--name-only']).catch(() => undefined)
-  if (diff === undefined || diff.exitCode !== 0) return ` No guard suggestion: gh pr diff ${pr} failed${diff === undefined ? '' : `: ${diff.stderr.trim().slice(0, 200)}`}.`
-  const files = diff.stdout.split('\n').map(l => l.trim()).filter(Boolean)
-  const sugg = suggestionsFor(files, failed, map)
+  const ran = await io.run(prFilesArgv(pr)).catch(() => ({ exitCode: 1, stdout: '', stderr: 'gh did not run' }))
+  const listed = prFilesOf(pr, ran)
+  if ('error' in listed) return ` No guard suggestion: ${listed.error}.`
+  const sugg = suggestionsFor(listed.files, failed, map)
   if (sugg.length === 0) return ''
   const at = await io.now()
   const filed = await io.withInbox(cur => {

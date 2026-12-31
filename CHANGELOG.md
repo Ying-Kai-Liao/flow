@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `mcp__flow__handover` no longer refuses a PR of more than 300 changed files when `guard_tests` is set. It listed the files with `gh pr diff --name-only`, which GitHub refuses above 300 (HTTP 406); it now reads the paged file list, up to GitHub's limit of 3000 files, and still refuses when the list fails or reaches that limit. The guard suggestion after a send-back uses the same list.
+
 ## [0.6.130] - 2026-11-05
 
 ### Added
