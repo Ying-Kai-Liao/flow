@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.132] - 2027-01-01
+
 ### Changed
 
 - A task that is one PR and not risky goes to one worker that main starts, reviews and hands over, with no manager. Managers are for work that needs several PRs or is risky. Lite mode stays, for when it is asked for.
