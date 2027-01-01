@@ -133,7 +133,7 @@ function world(on: On, body: string, gh: { diff?: string[]; diffFails?: boolean 
     if (a[0] === 'git' && a.includes('diff')) return out('src/routes/a.ts\nREADME.md\n')
     if (a[0] === 'git' && a.includes('status')) return out(' M sql/001.sql\n?? test/new.test.ts\nR  old.ts -> src/routes/new.ts\n')
     if (a[0] === 'gh' && a[2] === 'view') return out(JSON.stringify({ state: 'OPEN', isDraft: false, headRefOid: 'abc1234def', headRefName: 'flow/csv', title: 'T', body }))
-    if (a[0] === 'gh' && a[2] === 'diff') return gh.diffFails ? out('', 1, 'HTTP 502') : out((gh.diff ?? ['src/routes/a.ts', 'src/routes/b.ts']).join('\n') + '\n')
+    if (a[0] === 'gh' && a[1] === 'api' && (a[3] ?? '').startsWith('repos/{owner}/{repo}/pulls/7/files')) return gh.diffFails ? out('', 1, 'HTTP 502') : out((gh.diff ?? ['src/routes/a.ts', 'src/routes/b.ts']).join('\n') + '\n')
     if (a[0] === 'mv') {
       const t = files.get(a[1] ?? '')
       if (t !== undefined) { files.set(a[2] ?? '', t); files.delete(a[1] ?? '') }
@@ -207,7 +207,7 @@ test('handover: a missing guard test is refused naming the glob; listing it lets
   expect(r).toMatch(/^Refused:/)
   expect(r).toContain('guard test `test/admin.test.ts` (for `src/routes/**`) does not appear under `Ran:`')
   expect(await handover($)).toBe(r)
-  expect(w.calls).toContain('gh pr diff 7 --name-only')
+  expect(w.calls).toContain('gh api --paginate repos/{owner}/{repo}/pulls/7/files?per_page=100 --jq .[].filename')
 })
 
 test('handover: the guard test under Ran passes', { options: OPTS }, async ($, on) => {
@@ -218,7 +218,7 @@ test('handover: the guard test under Ran passes', { options: OPTS }, async ($, o
 test('handover: a PR that touches no guarded path, or no guard_tests at all, is unchanged', async ($, on) => {
   const w = world(on, '## Verification\nRan:\n- `npm test`: pass\nExercised: ran it\nNot verified:\n- deploy')
   expect(await handover($)).toContain('Handed over PR #7')
-  expect(w.calls.some(c => c.startsWith('gh pr diff'))).toBe(false)
+  expect(w.calls.some(c => c.includes('/pulls/7/files'))).toBe(false)
 })
 
 test('handover: no guarded files in the diff passes', { options: OPTS }, async ($, on) => {
@@ -226,11 +226,26 @@ test('handover: no guarded files in the diff passes', { options: OPTS }, async (
   expect(await handover($)).toContain('Handed over PR #7')
 })
 
-test('handover: a failing gh pr diff refuses with its error', { options: OPTS }, async ($, on) => {
+test('handover: a failing file list refuses with its error', { options: OPTS }, async ($, on) => {
   world(on, '## Verification\nRan:\n- `node --test test/admin.test.ts`: pass\nExercised: ran it\nNot verified:\n- deploy', { diffFails: true })
   const r = await handover($)
-  expect(r).toMatch(/^Refused: gh pr diff 7 --name-only failed/)
+  expect(r).toMatch(/^Refused: the files of PR #7 could not be listed/)
   expect(r).toContain('HTTP 502')
+})
+
+// GitHub answers `gh pr diff` with HTTP 406 above 300 files; the paged list has no such limit.
+test('handover: a guarded file past the 300th still counts; a PR of over 300 files hands over', { options: OPTS }, async ($, on) => {
+  const many = Array.from({ length: 306 }, (_, i) => `docs/${i}.md`)
+  const gh = { diff: [...many, 'src/routes/a.ts'] }
+  world(on, '## Verification\nRan:\n- `npm test`: pass\nExercised: ran it\nNot verified:\n- deploy', gh)
+  expect(await handover($)).toContain('guard test `test/admin.test.ts`')
+  gh.diff = many
+  expect(await handover($)).toContain('Handed over PR #7')
+})
+
+test('handover: a list as long as GitHub shows may be cut short, so it is refused', { options: OPTS }, async ($, on) => {
+  world(on, '## Verification\nRan:\n- `node --test test/admin.test.ts`: pass\nExercised: ran it\nNot verified:\n- deploy', { diff: Array.from({ length: 3000 }, (_, i) => `docs/${i}.md`) })
+  expect(await handover($)).toMatch(/^Refused: PR #7 changes 3000 files or more/)
 })
 
 const OKBODY = '## Verification\nRan:\n- `npm test`: pass\nExercised: ran it\nNot verified:\n- deploy'
@@ -261,7 +276,7 @@ test('queue back: no failed_tests, or a test the map already requires, files not
   expect(await inbox($)).toBe('No open questions.')
 })
 
-test('queue back: a failing gh pr diff is noted, the send-back stands', async ($, on) => {
+test('queue back: a failing file list is noted, the send-back stands', async ($, on) => {
   const gh = { diffFails: false }
   world(on, OKBODY, gh)
   await handover($)

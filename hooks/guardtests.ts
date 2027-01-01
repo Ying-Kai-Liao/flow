@@ -24,6 +24,18 @@ function regexOf(glob: string): RegExp {
 
 const clean = (p: string) => p.replace(/^\.\//, '')
 
+// The PR's changed files, one path per line. Not `gh pr diff --name-only`: GitHub refuses a diff of more than 300 files
+// (HTTP 406). This list is paged and GitHub ends it at PR_FILES_CAP, so a list that long may be cut short.
+export const PR_FILES_CAP = 3000
+export const prFilesArgv = (pr: number): string[] =>
+  ['gh', 'api', '--paginate', `repos/{owner}/{repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[].filename']
+export function prFilesOf(pr: number, r: { exitCode: number; stdout: string; stderr: string }): { files: string[] } | { error: string } {
+  if (r.exitCode !== 0) return { error: `the files of PR #${pr} could not be listed: ${r.stderr.trim().slice(0, 300)}` }
+  const files = r.stdout.split('\n').map(l => l.trim()).filter(Boolean)
+  if (files.length >= PR_FILES_CAP) return { error: `PR #${pr} changes ${PR_FILES_CAP} files or more, and GitHub lists no more than that` }
+  return { files }
+}
+
 export function globMatches(glob: string, path: string): boolean {
   return regexOf(glob).test(clean(path))
 }
