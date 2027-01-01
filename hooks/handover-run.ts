@@ -3,7 +3,7 @@ import { armHandoverRefusal } from './bestof'
 import type { settingsOf } from './settings'
 import type { Ran } from './session-run'
 import { checkEvidence, evidenceRefusal } from './evidence'
-import { guardTestsFor } from './guardtests'
+import { guardTestsFor, prFilesArgv, prFilesOf } from './guardtests'
 import { autoRefused, effectiveMode, labelSpec, parseMode } from './mergemode'
 import { isBump } from './release'
 import { parseEnvInput } from './deploy'
@@ -61,12 +61,12 @@ export async function handoverTool(io: HandoverIo, settings: Settings, input: Re
     if ('refuse' in dest) return { result: dest.refuse }
     const envParsed = parseEnvInput(input.env, mirror.deployInfos)
     if ('error' in envParsed) return { result: `Refused: ${envParsed.error}` }
-    // Guard tests: from the PR's changed files (`gh pr diff` has no file-count cap). Never fail open, never block for good.
+    // Guard tests: from the PR's changed files. Never fail open, never block for good.
     let guard: ReturnType<typeof guardTestsFor> = []
     if (Object.keys(settings.guardTests).length > 0) {
-      const diff = await io.run(['gh', 'pr', 'diff', String(pr), '--name-only'])
-      if (diff.exitCode !== 0) return { result: `Refused: gh pr diff ${pr} --name-only failed, so the guard tests cannot be checked: ${diff.stderr.trim().slice(0, 300)}` }
-      guard = guardTestsFor(diff.stdout.split('\n').map(l => l.trim()).filter(Boolean), settings.guardTests)
+      const listed = prFilesOf(pr, await io.run(prFilesArgv(pr)))
+      if ('error' in listed) return { result: `Refused: ${listed.error}. So the guard tests cannot be checked.` }
+      guard = guardTestsFor(listed.files, settings.guardTests)
     }
     const checked = checkEvidence(info.body ?? '', [...settings.workerChecks, ...settings.alwaysTests], guard)
     if ('problems' in checked) return { result: evidenceRefusal(pr, checked.problems) }

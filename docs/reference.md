@@ -269,7 +269,7 @@ worker must run only when its diff touches a matching path.
   changed files itself (`git diff origin/<base>...HEAD` plus uncommitted and untracked files in the
   worker's worktree) and lists each test with the glob and files that require it. The worker runs
   them under `test_slot` and lists each under `Ran:`.
-- `handover` reads the PR's files with `gh pr diff <n> --name-only` and refuses a PR whose `Ran:`
+- `handover` reads the PR's files with `gh api --paginate repos/{owner}/{repo}/pulls/<n>/files` and refuses a PR whose `Ran:`
   lacks a required test, naming the glob. If `gh` fails, handover refuses with its error.
 - When the reviewer sends a PR back for a failing test (`reviewer back` with `failed_tests`) and no glob
   requires that test for the PR's files, main gets one non-blocking inbox question suggesting a
