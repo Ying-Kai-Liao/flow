@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A task that is one PR and not risky goes to one worker that main starts, reviews and hands over, with no manager. Managers are for work that needs several PRs or is risky. Lite mode stays, for when it is asked for.
+- The cost block of `mcp__flow__status` lists the 5 most expensive agents, managers and PRs, and sums the rest in one line each ("+212 more agents: ..."). It listed every agent since the session started, hundreds in a long session. Totals are unchanged.
+
+### Fixed
+
+- Decisions of agents from before a restart are pruned. Pruning asked for an owner this session had seen finish, so after a restart those decisions stayed open for good. A decision whose owner is unknown here now goes once it is a day old and all the owner's PRs are merged or closed, or after 7 days when the owner has no PR on record and it is not addressed to main. Questions are never pruned this way.
+- A manager that waits for a PR's CI watches it with a background `gh pr checks --watch`, whose exit wakes it. It ended its turn with nothing to wake it, and the PR sat until someone noticed.
+
 ## [0.6.131] - 2027-01-01
 
 ### Fixed

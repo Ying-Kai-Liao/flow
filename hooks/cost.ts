@@ -270,7 +270,22 @@ export const entriesOfBranch = (ledger: Ledger, branch: string): LedgerEntry[] =
 
 export const prCost = (ledger: Ledger, branch: string): Total => totalOf(entriesOfBranch(ledger, branch))
 
-// The block of `status`: one line per agent that took steps, then manager, PR, reviewer, main and session totals.
+// How many lines each list of the cost block shows, the most expensive first. The rest are one summed line: a session
+// that ran for weeks has hundreds of agents, and every status call would keep them all in main's context.
+export const COST_ROWS = 5
+
+// The most expensive groups, then "+N more <what>: <total>". A lone extra row is shown, since its line is no longer.
+function topRows(rows: { label: string; of: LedgerEntry[] }[], what: string): string[] {
+  const ranked = rows.map(r => ({ ...r, total: totalOf(r.of) })).sort((a, b) => b.total.usd - a.total.usd || a.label.localeCompare(b.label))
+  const n = ranked.length <= COST_ROWS + 1 ? ranked.length : COST_ROWS
+  const rest = ranked.slice(n)
+  return [
+    ...ranked.slice(0, n).map(r => `  ${r.label}: ${totalText(r.total)}`),
+    ...(rest.length === 0 ? [] : [`  +${rest.length} more ${what}: ${totalText(totalOf(rest.flatMap(r => r.of)))}`]),
+  ]
+}
+
+// The block of `status`: the most expensive agents, managers and PRs, then reviewer, main and session totals.
 // `scope`: this session started at `start` and has `live` agent ids in its roster. An entry is this
 // session's when its agent is live or was counted since the start; the older ones only reach the all-time line.
 export function costBlock(ledger: Ledger, prs: { pr: number; branch: string }[], otherSessions: boolean, scope: { start: number; live: Set<string> }): string[] {
@@ -279,18 +294,13 @@ export function costBlock(ledger: Ledger, prs: { pr: number; branch: string }[],
   const here = counted.filter(([k, e]) => scope.live.has(k) || (e.lastAt ?? 0) >= scope.start)
   const entries = here.map(([, e]) => e)
   const lines = ['Cost (estimates at API list prices):']
-  const order: Record<Role, number> = { main: 0, manager: 1, worker: 2, reviewer: 3, other: 4 }
-  for (const e of [...entries].sort((a, b) => order[a.role] - order[b.role] || a.name.localeCompare(b.name))) {
-    lines.push(`  ${e.role} ${e.name} [${Object.keys(e.models).join(', ')}]: ${totalText(totalOf([e]))}`)
-  }
+  lines.push(...topRows(entries.map(e => ({ label: `${e.role} ${e.name} [${Object.keys(e.models).join(', ')}]`, of: [e] })), 'agents'))
   const ownerOf = (e: LedgerEntry): string | undefined => e.role === 'manager' ? noteKey(e.name) : e.role === 'worker' && e.manager !== undefined ? noteKey(e.manager) : undefined
-  for (const m of [...new Set(entries.map(ownerOf).filter((x): x is string => x !== undefined))].sort()) {
-    lines.push(`  manager ${m} total (with its workers): ${totalText(totalOf(entries.filter(e => ownerOf(e) === m)))}`)
-  }
-  for (const p of [...prs].sort((a, b) => a.pr - b.pr)) {
-    const mine = entriesOfBranch(ledger, p.branch).filter(e => entries.includes(e) && Object.keys(e.models).length > 0)
-    if (mine.length > 0) lines.push(`  PR #${p.pr} (${p.branch}) workers: ${totalText(totalOf(mine))}`)
-  }
+  const managers = [...new Set(entries.map(ownerOf).filter((x): x is string => x !== undefined))]
+  lines.push(...topRows(managers.map(m => ({ label: `manager ${m} total (with its workers)`, of: entries.filter(e => ownerOf(e) === m) })), 'managers'))
+  const shown = new Set(entries)
+  const byPr = prs.map(p => ({ label: `PR #${p.pr} (${p.branch}) workers`, of: entriesOfBranch(ledger, p.branch).filter(e => shown.has(e)) }))
+  lines.push(...topRows(byPr.filter(p => p.of.length > 0), 'PRs'))
   const rev = entries.filter(e => e.role === 'reviewer')
   if (rev.length > 0) lines.push(`  reviewer total: ${totalText(totalOf(rev))}`)
   const main = entries.filter(e => e.role === 'main')

@@ -27,7 +27,7 @@ The run-mode wording on this page (agent workers, terminal workers, terminal man
 
 ## 1. The request in main
 
-Your main session, with the `dispatch` skill (`skills/dispatch/SKILL.md`), is the super manager. It splits your request into tasks (one task is one outcome you would check), drops what already shipped or is running, and starts one `flow:manager` per task, all in one message so they form one pre-flight round. It never writes worker briefs, starts workers or edits code for a task a manager owns. The manager's prompt carries your words, what the manager cannot see, any `Attachments:` paths and a `Size:` line.
+Your main session, with the `dispatch` skill (`skills/dispatch/SKILL.md`), is the super manager. It splits your request into tasks (one task is one outcome you would check), drops what already shipped or is running, starts one `flow:worker` itself for a task that is one PR and not risky (it reviews that PR and hands it over, and the manager steps below do not apply), and starts one `flow:manager` for every other task, all in one message so they form one pre-flight round. It never writes worker briefs, starts workers or edits code for a task a manager owns. The manager's prompt carries your words, what the manager cannot see, any `Attachments:` paths and a `Size:` line.
 
 Code: the `agent.spawn` hook, `spawn-run.ts` (checks plans, the pre-flight gate and attachments, see `attachments.ts`); `roster-run.ts` keeps the roster the pane and `status` read; `deliver.ts` delivers messages.
 

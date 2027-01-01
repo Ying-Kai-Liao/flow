@@ -24,7 +24,20 @@ export type PruneFacts = {
   // noteKeys: agents that are over (endedOwners: a name never seen is not among them), and agents still running.
   ended: ReadonlySet<string>
   live: ReadonlySet<string>
+  // The time, for decisions of agents this session never saw (goneAgent). Absent: those stay.
+  now?: number
 }
+
+const DAY_MS = 86_400_000
+// A decision of an agent this session never saw waits this long: the agent may still run in another main session of
+// the repo, whose roster is not visible here. Without a PR on record there is less to go by, so it waits longer.
+export const UNSEEN_MS = DAY_MS
+export const UNSEEN_NO_PR_MS = 7 * DAY_MS
+
+// How long ago a decision was made by an agent that is in no roster here (a restart forgets every agent), else
+// undefined. Decisions only: a question still wants an answer.
+const unseenFor = (q: Question, f: Pick<PruneFacts, 'ended' | 'live' | 'now'>): number | undefined =>
+  f.now === undefined || !isFyi(q) || f.ended.has(noteKey(q.owner)) || f.live.has(noteKey(q.owner)) ? undefined : f.now - q.askedAt
 
 // The items that have their own way to be closed: no prune, auto or explicit, takes them.
 const OWN_COMMAND = new Set(['deploy', 'env', 'push', 'reviewer'])
@@ -72,13 +85,21 @@ function prsText(list: Array<{ pr: number; how: Outcome }>): string {
 
 // Whether pruneCandidates could find anything once GitHub answers (an open item that is linked, or whose owner is
 // over, unaddressed to a live agent, with handovers): without one, the gh lookup is skipped.
-export const mayPrune = (inbox: Inbox, f: Pick<PruneFacts, 'handovers' | 'ended' | 'live'>): boolean =>
+export const mayPrune = (inbox: Inbox, f: Pick<PruneFacts, 'handovers' | 'ended' | 'live' | 'now'>): boolean =>
   inbox.items.some(q => q.state === 'open' && !autoProtected(q) && (linkedPr(q) !== undefined ||
-    (f.ended.has(noteKey(q.owner)) && !f.live.has(noteKey(q.addressee)) && Object.values(f.handovers).some(h => relatedTo(h, q.owner)))))
+    (!f.live.has(noteKey(q.addressee)) && (Object.values(f.handovers).some(h => relatedTo(h, q.owner))
+      ? f.ended.has(noteKey(q.owner)) || (unseenFor(q, f) ?? 0) >= UNSEEN_MS
+      : oldWithoutPr(q, f)))))
+
+// A decision for a manager, not for the person, whose agent is gone and has no PR on record.
+const oldWithoutPr = (q: Question, f: Pick<PruneFacts, 'ended' | 'live' | 'now'>): boolean =>
+  q.addressee !== 'main' && (unseenFor(q, f) ?? 0) >= UNSEEN_NO_PR_MS
 
 // The open items auto-prune closes, with the reason. A linked item (linkedPr) goes once its PR is merged or closed;
 // one whose PR is open or unknown stays. An unlinked one goes once its owner is over, it is not addressed to an agent
-// that still runs, and the owner has handovers, every one of them done or its PR merged or closed.
+// that still runs, and the owner has handovers, every one of them done or its PR merged or closed. A decision of an
+// agent this session never saw goes the same way after UNSEEN_MS, and without any handover after UNSEEN_NO_PR_MS
+// unless it is addressed to main.
 export function pruneCandidates(inbox: Inbox, f: PruneFacts): PruneCandidate[] {
   const out: PruneCandidate[] = []
   for (const q of inbox.items) {
@@ -89,12 +110,17 @@ export function pruneCandidates(inbox: Inbox, f: PruneFacts): PruneCandidate[] {
       if (how !== undefined) out.push({ id: q.id, reason: `PR #${pr} ${how}`, pr })
       continue
     }
-    if (!f.ended.has(noteKey(q.owner)) || f.live.has(noteKey(q.addressee))) continue
+    if (f.live.has(noteKey(q.addressee))) continue
+    const unseen = unseenFor(q, f)
+    if (!f.ended.has(noteKey(q.owner)) && (unseen ?? 0) < UNSEEN_MS) continue
     const related = Object.values(f.handovers).filter(h => relatedTo(h, q.owner))
-    if (related.length === 0) continue
+    if (related.length === 0) {
+      if (oldWithoutPr(q, f)) out.push({ id: q.id, reason: `owner ${q.owner} is gone, no PR on record, ${Math.floor(unseen! / DAY_MS)} days old` })
+      continue
+    }
     const done = related.map(h => ({ pr: h.pr, how: outcomeOf(h.pr, f) }))
     if (done.some(x => x.how === undefined)) continue
-    out.push({ id: q.id, reason: `owner ${q.owner} finished; ${prsText(done as Array<{ pr: number; how: Outcome }>)}` })
+    out.push({ id: q.id, reason: `owner ${q.owner} ${unseen === undefined ? 'finished' : 'is gone'}; ${prsText(done as Array<{ pr: number; how: Outcome }>)}` })
   }
   return out
 }
@@ -167,8 +193,8 @@ const OVER = new Set(['completed', 'failed', 'killed'])
 // The facts auto-prune needs: 'none' when no item could be pruned (gh is not asked), undefined when gh failed, so
 // nothing is pruned on a guess.
 async function factsOf(io: PruneIo, box: Inbox): Promise<PruneFacts | 'none' | undefined> {
-  const [handovers, rows, seen] = await Promise.all([io.handovers(), io.agents(), io.seen()])
-  const local = { handovers, ended: endedOwners(rows, seen), live: new Set(rows.filter(a => a.name !== undefined && !OVER.has(a.status)).map(a => noteKey(a.name!))) }
+  const [handovers, rows, seen, now] = await Promise.all([io.handovers(), io.agents(), io.seen(), io.now()])
+  const local = { handovers, now, ended: endedOwners(rows, seen), live: new Set(rows.filter(a => a.name !== undefined && !OVER.has(a.status)).map(a => noteKey(a.name!))) }
   if (!mayPrune(box, local)) return 'none'
   const prs = await io.prs()
   if (prs.merged === undefined || prs.closed === undefined) return undefined

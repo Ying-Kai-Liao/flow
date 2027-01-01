@@ -10,7 +10,7 @@ Sections, in order: roles, dependencies, what you see, pre-flight, questions and
 
 | Role | What it is | Job |
 |---|---|---|
-| Super manager | your main session, with the `dispatch` skill | splits your request into tasks, starts one manager per task, relays questions and answers |
+| Super manager | your main session, with the `dispatch` skill | splits your request into tasks, starts one worker for a one-PR task and one manager for a bigger or risky one, relays questions and answers |
 | `flow:manager` | background agent, named after its task | writes briefs, starts workers, reviews their PRs, hands approved ones to the reviewer; refused if it tries to edit code; hands off to a `-2` manager at the context limit |
 | `flow:worker` | background agent in a worktree of its own | builds one brief, pushes `flow/<name>`, opens a PR, reports or asks; at the context limit it pushes its work and writes a handoff note |
 | `flow:reviewer` | background agent, started by the plugin | merges handed-over PRs in batches, runs the full check once per batch, pushes, deploys, releases, reports back (the plugin fast-forwards the main checkout on its "done") |
