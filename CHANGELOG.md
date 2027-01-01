@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Decisions of agents from before a restart are pruned. Pruning asked for an owner this session had seen finish, so after a restart those decisions stayed open for good. A decision whose owner is unknown here now goes once it is a day old and all the owner's PRs are merged or closed, or after 7 days when the owner has no PR on record and it is not addressed to main. Questions are never pruned this way.
 - A manager that waits for a PR's CI watches it with a background `gh pr checks --watch`, whose exit wakes it. It ended its turn with nothing to wake it, and the PR sat until someone noticed.
+
 ## [0.6.131] - 2027-01-01
 
 ### Fixed
